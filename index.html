@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Интерактивный глоссарий по информатике</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:linear-gradient(135deg,#eef2ff,#f5f3ff);color:#20243a;min-height:100vh}
+header{background:linear-gradient(120deg,#4338ca,#7c3aed);color:#fff;text-align:center;padding:55px 20px}
+header h1{font-size:34px;margin-bottom:15px}header p{font-size:17px;opacity:.9;margin-top:7px}
+.container{max-width:1100px;margin:35px auto;padding:0 20px}
+.panel{background:#fff;padding:25px;border-radius:18px;box-shadow:0 8px 30px rgba(45,40,100,.08);margin-bottom:25px}
+.panel h2{color:#4338ca;margin-bottom:20px}
+input,textarea{width:100%;padding:14px;margin-bottom:15px;border:1px solid #d8d9ed;border-radius:10px;font-size:15px;outline:none;font-family:inherit}
+input:focus,textarea:focus{border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+textarea{resize:vertical;min-height:100px}
+button{background:linear-gradient(120deg,#4338ca,#7c3aed);color:#fff;border:0;padding:13px 25px;border-radius:10px;font-size:15px;cursor:pointer;transition:.25s}
+button:hover{transform:translateY(-2px);box-shadow:0 5px 15px rgba(67,56,202,.25)}
+button:disabled{opacity:.6;cursor:wait;transform:none}
+.search-row{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;margin-bottom:20px}
+.search-row input{flex:1;min-width:220px;margin:0}
+.counter{background:#ede9fe;color:#5b21b6;padding:12px 18px;border-radius:10px;font-weight:bold}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px}
+.card{background:#fff;border-radius:15px;padding:23px;border-left:5px solid #7c3aed;box-shadow:0 5px 20px rgba(45,40,100,.07);transition:.25s;overflow-wrap:anywhere}
+.card:hover{transform:translateY(-5px);box-shadow:0 10px 25px rgba(45,40,100,.12)}
+.card h3{color:#4338ca;margin-bottom:12px;font-size:20px}
+.card p{color:#555b70;line-height:1.6;font-size:15px;white-space:pre-wrap}
+.card small{display:block;margin-top:15px;color:#999}
+.message{padding:13px;border-radius:10px;margin-bottom:15px;display:none}
+.success{display:block;background:#dcfce7;color:#166534}
+.error{display:block;background:#fee2e2;color:#991b1b}
+.empty{text-align:center;padding:40px 15px;color:#777;grid-column:1/-1;line-height:1.5}
+footer{text-align:center;padding:30px;color:#777}
+@media(max-width:600px){header h1{font-size:25px}.panel{padding:18px}.search-row{align-items:stretch}}
+</style>
+</head>
+<body>
+<header>
+<h1>💻 Интерактивный глоссарий</h1>
+<p>Изучай компьютерные термины легко и интересно!</p>
+<p>Образовательный IT-портал</p>
+</header>
+<main class="container">
+<section class="panel">
+<h2>➕ Добавить новый термин</h2>
+<div id="message" class="message" role="status" aria-live="polite"></div>
+<form id="termForm">
+<input type="text" id="title" placeholder="Введите термин (например, Алгоритм)" maxlength="150" required>
+<textarea id="details" placeholder="Введите определение простым языком..." maxlength="3000" required></textarea>
+<button type="submit" id="addButton">Добавить термин</button>
+</form>
+</section>
+<section class="panel">
+<h2>📚 Словарь терминов</h2>
+<div class="search-row">
+<input type="search" id="search" placeholder="🔍 Поиск терминов..." aria-label="Поиск терминов">
+<div class="counter">Всего терминов: <span id="count">0</span></div>
+</div>
+<div id="cards" class="cards"><div class="empty">Загрузка терминов...</div></div>
+</section>
+</main>
+<footer>© 2026 Интерактивный глоссарий по информатике</footer>
+<script>
+const SUPABASE_URL = "https://wrbslivshsusoxmmxtrj.supabase.co";
+const SUPABASE_KEY = "sb_publishable_Dq8E_n_mlPLP3c9IJoeNaA_dxWHSLpO";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const form = document.getElementById("termForm");
+const titleInput = document.getElementById("title");
+const detailsInput = document.getElementById("details");
+const searchInput = document.getElementById("search");
+const cardsContainer = document.getElementById("cards");
+const countElement = document.getElementById("count");
+const messageElement = document.getElementById("message");
+const addButton = document.getElementById("addButton");
+let allTerms = [];
+
+function showMessage(text, type) {
+  messageElement.textContent = text;
+  messageElement.className = "message " + type;
+  window.clearTimeout(showMessage.timer);
+  showMessage.timer = window.setTimeout(() => {
+    messageElement.className = "message";
+  }, 5000);
+}
+
+function renderTerms(terms) {
+  countElement.textContent = allTerms.length;
+  cardsContainer.replaceChildren();
+  if (!terms.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = allTerms.length === 0
+      ? "📖 Пока терминов нет. Добавьте первый термин!"
+      : "По вашему запросу ничего не найдено.";
+    cardsContainer.appendChild(empty);
+    return;
+  }
+  terms.forEach((term, index) => {
+    const card = document.createElement("article");
+    card.className = "card";
+    const heading = document.createElement("h3");
+    heading.textContent = "💡 " + term.title;
+    const description = document.createElement("p");
+    description.textContent = term.details;
+    const number = document.createElement("small");
+    number.textContent = "Термин №" + (index + 1);
+    card.append(heading, description, number);
+    cardsContainer.appendChild(card);
+  });
+}
+
+function filterTerms() {
+  const query = searchInput.value.trim().toLocaleLowerCase("ru");
+  const filtered = allTerms.filter(term =>
+    String(term.title || "").toLocaleLowerCase("ru").includes(query) ||
+    String(term.details || "").toLocaleLowerCase("ru").includes(query)
+  );
+  renderTerms(filtered);
+}
+
+async function loadTerms() {
+  cardsContainer.innerHTML = '<div class="empty">Загрузка терминов...</div>';
+  const { data, error } = await supabaseClient
+    .from("items").select("id,title,details").order("id", { ascending: false });
+  if (error) {
+    cardsContainer.innerHTML = '<div class="empty">Не удалось загрузить термины. Проверьте таблицу items, подключение и политики доступа Supabase (RLS).</div>';
+    showMessage("Ошибка загрузки: " + error.message, "error");
+    return;
+  }
+  allTerms = data || [];
+  filterTerms();
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const title = titleInput.value.trim();
+  const details = detailsInput.value.trim();
+  if (!title || !details) {
+    showMessage("Пожалуйста, заполните оба поля!", "error");
+    return;
+  }
+  addButton.disabled = true;
+  addButton.textContent = "Добавление...";
+  try {
+    const { error } = await supabaseClient.from("items").insert([{ title, details }]);
+    if (error) throw error;
+    form.reset();
+    searchInput.value = "";
+    showMessage("Термин успешно добавлен! 🎉", "success");
+    await loadTerms();
+  } catch (error) {
+    showMessage("Не удалось добавить термин: " + (error.message || "неизвестная ошибка"), "error");
+  } finally {
+    addButton.disabled = false;
+    addButton.textContent = "Добавить термин";
+  }
+});
+searchInput.addEventListener("input", filterTerms);
+loadTerms();
+</script>
+</body>
+</html>
